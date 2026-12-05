@@ -542,15 +542,13 @@ kbd:first-child, kbd + kbd { margin-left: 0; }
 /* .t uses content-visibility, which clips paint to the turn, so rows are inset
    with padding rather than pulled outward with negative margins. */
 .mrow { padding: 0 16px; }
-.mrow.prompt { background: var(--sunk); border-radius: 8px; padding: 12px 16px; box-shadow: inset 3px 0 0 transparent; }
-.t.matched .mrow.prompt { box-shadow: inset 3px 0 0 var(--mark-edge); }
-.t.here .mrow.prompt { box-shadow: inset 3px 0 0 var(--ink); }
+.mrow.prompt { background: var(--sunk); border-radius: 8px; padding: 12px 16px; }
 
 .mg { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--faint); font-variant-numeric: tabular-nums; min-width: 0; padding-top: 1px; }
 .mg-top { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
 .mg-sub { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 .who-you, .who-agent { font-weight: 600; color: var(--ink); }
-.t.here .mg time { color: var(--ink); font-weight: 600; }
+.t.here .mg time { background: var(--ink); color: var(--bg); font-weight: 600; padding: 0 5px; border-radius: 3px; }
 .mg .day { color: var(--ink); }
 .mg .tb { font: 12px/1.4 var(--mono); color: var(--muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mg .mt { background: var(--mark); color: var(--on-mark); padding: 0 5px; border-radius: 3px; font-size: 12px; }
