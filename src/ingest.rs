@@ -130,7 +130,24 @@ fn prefix_hash(path: &Path) -> Result<String> {
     Ok(hash(&[&String::from_utf8_lossy(&buf[..n])]))
 }
 
-/// Copies new bytes into the archive. Returns false when nothing changed.
+/// Whether the archive's last bytes match `src` just before offset `len`.
+/// Cursor rewrites a transcript in place once a session settles, dropping its
+/// `turn_ended` and error lines, so the file can grow with an unchanged first
+/// block while everything after it shifts. Appending then splices lines.
+fn same_tail(src: &Path, dst: &Path, len: i64) -> Result<bool> {
+    let n = len.min(4096);
+    let read = |p: &Path| -> Result<Vec<u8>> {
+        let mut f = std::fs::File::open(p)?;
+        f.seek(SeekFrom::Start((len - n) as u64))?;
+        let mut buf = vec![0u8; n as usize];
+        f.read_exact(&mut buf)?;
+        Ok(buf)
+    };
+    Ok(read(src)? == read(dst)?)
+}
+
+/// Copies new bytes into the archive, or the whole file when the bytes it
+/// already has changed.
 fn sync_archive(
     src: &Path,
     dst: &Path,
@@ -145,7 +162,11 @@ fn sync_archive(
     let compressed = is_compressed(src);
     match (old, archived) {
         (Some((old_size, old_prefix)), Some(a))
-            if !compressed && old_prefix == prefix && size >= *old_size && a == *old_size =>
+            if !compressed
+                && old_prefix == prefix
+                && size >= *old_size
+                && a == *old_size
+                && same_tail(src, dst, a)? =>
         {
             let mut from = std::fs::File::open(src)?;
             from.seek(SeekFrom::Start(*old_size as u64))?;
@@ -1063,6 +1084,57 @@ mod tests {
             )
         );
         assert_eq!(session(&c, "sub-1")?.3.as_deref(), Some("sess-1"));
+        Ok(())
+    }
+
+    #[test]
+    fn rewritten_transcript_is_archived_whole() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path().join("cursor");
+        let tdir = root.join("projects/work-app/agent-transcripts/sess-1");
+        std::fs::create_dir_all(&tdir)?;
+        let path = tdir.join("sess-1.jsonl");
+        let msg = |role: &str, text: &str| {
+            serde_json::json!({
+                "role": role,
+                "message": {"content": [{"type": "text", "text": text}]}
+            })
+            .to_string()
+        };
+        let user = |q: &str| msg("user", &format!("<user_query>\n{q}\n</user_query>"));
+        let ended = serde_json::json!({"type": "turn_ended", "status": "success"}).to_string();
+        // Longer than the 4 KiB prefix hash, so the rewrite keeps the prefix.
+        let first = [user("first"), msg("assistant", &"long answer ".repeat(500))];
+        let lines = |extra: &[String]| first.iter().chain(extra).cloned().collect::<Vec<_>>();
+        let live = lines(&[ended, user("second"), msg("assistant", "ok")]);
+        std::fs::write(&path, live.join("\n") + "\n")?;
+
+        let mut cfg = Config::default();
+        cfg.sources.claude.dir = Some(dir.path().join("claude"));
+        cfg.sources.codex.dir = Some(dir.path().join("codex"));
+        cfg.sources.antigravity.dir = Some(dir.path().join("antigravity"));
+        cfg.sources.cursor.dir = Some(root);
+        let mut c = crate::store::open(&dir.path().join("recherche.db"))?;
+        let archive = dir.path().join("archive");
+        let ing = Ingester::new(&cfg, archive.clone());
+        let turns = |c: &Connection| -> Result<i64> {
+            Ok(c.query_row(
+                "SELECT turn_count FROM sessions WHERE id = 'sess-1'",
+                [],
+                |r| r.get(0),
+            )?)
+        };
+        ing.run(&mut c, false)?;
+        assert_eq!(turns(&c)?, 2);
+
+        // Cursor drops `turn_ended` lines in place as the session goes on.
+        let settled = lines(&[user("second"), msg("assistant", "ok"), user("third")]);
+        std::fs::write(&path, settled.join("\n") + "\n")?;
+        ing.run(&mut c, false)?;
+        assert_eq!(turns(&c)?, 3);
+        let archived =
+            archive.join("cursor/projects/work-app/agent-transcripts/sess-1/sess-1.jsonl");
+        assert_eq!(std::fs::read(archived)?, std::fs::read(&path)?);
         Ok(())
     }
 
