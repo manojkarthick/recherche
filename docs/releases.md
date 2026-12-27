@@ -5,6 +5,10 @@ and fix PRs into `main`, review the release PR, then merge it. The Release
 workflow creates the tag and GitHub Release, builds platform archives, and
 publishes the Homebrew formula to `manojkarthick/homebrew-tap`.
 
+Conventional-commit prefixes control the bump: `fix:` bumps patch, `feat:`
+bumps minor, and `feat!:` (or a `BREAKING CHANGE:` footer) bumps minor while
+below `1.0.0` and major at `1.0.0` or above.
+
 If a publishing job fails, use **Re-run failed jobs** on that workflow run.
 
 ## One-time setup

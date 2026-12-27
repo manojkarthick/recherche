@@ -4,8 +4,10 @@ on:
   push:
     branches: [main]
 
+# Two quick pushes to main would otherwise run release-please side by side
+# and race on the release PR. Queue them; never cancel a run mid-publish.
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-please
   cancel-in-progress: false
 
 permissions:
@@ -19,14 +21,18 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      issues: write
       pull-requests: write
     outputs:
       release_created: ${{ steps.release.outputs.release_created }}
-      tag: ${{ steps.release.outputs.tag_name }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
       version: ${{ steps.release.outputs.version }}
     steps:
-      - uses: googleapis/release-please-action@v4
-        id: release
+      - id: release
+        uses: googleapis/release-please-action@v5
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
 
   build:
     needs: release-please
@@ -45,7 +51,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.release-please.outputs.tag }}
+          ref: ${{ needs.release-please.outputs.tag_name }}
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -72,13 +78,13 @@ jobs:
       contents: write
     env:
       JRELEASER_PROJECT_VERSION: ${{ needs.release-please.outputs.version }}
-      JRELEASER_TAG_NAME: ${{ needs.release-please.outputs.tag }}
+      JRELEASER_TAG_NAME: ${{ needs.release-please.outputs.tag_name }}
       JRELEASER_GITHUB_TOKEN: ${{ github.token }}
       JRELEASER_HOMEBREW_GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.release-please.outputs.tag }}
+          ref: ${{ needs.release-please.outputs.tag_name }}
           fetch-depth: 0
       - uses: actions/download-artifact@v4
         with:
